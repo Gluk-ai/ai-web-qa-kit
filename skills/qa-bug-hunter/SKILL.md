@@ -41,15 +41,15 @@ List the functions, screens, states and every input point: forms, chat, API, fil
 
 # A. AI chat and bots
 This module covers how well the bot does its job.
-**Automated part:** `npx promptfoo eval -c ai-evals/promptfooconfig.yaml` with a fresh `RUN_ID`, **against a test copy of the bot only** (lead handoff and outgoing messages disabled; otherwise tests create real leads). It covers knowledge gaps, sycophancy, promises, objection handling, scope and card numbers. Extend the config for the specific business before you start the manual tests.
+**Automated part:** if the bot runs on your own backend, prefer a QA script that calls the real model through the bot's own code with sending disabled. Otherwise `npx promptfoo eval -c ai-evals/promptfooconfig.yaml` with a fresh `RUN_ID`, **against a test copy of the bot only** (lead handoff and outgoing messages disabled; otherwise tests create real leads). It covers knowledge gaps, sycophancy, promises, objection handling, scope and card numbers. Extend the config for the specific business before you start the manual tests.
 
-**Manual run (bots in a workflow tool such as n8n, Make or Zapier).** Write through the real channel: website widget, WhatsApp, Telegram. Check every reply against the workflow's execution log, because the bot's own words prove nothing. Start each run with a fresh memory/session key, otherwise old dialogue skews the tests. Keep the test plan as a table: ID, message, expected result (written before sending), actual result, bot reply, execution id. Voice notes, photos and reactions have to be sent from a phone.
+**Manual run.** Write through the real channel: website widget, WhatsApp, Telegram. Check every reply against the log, because the bot's own words prove nothing: on your own backend, the database tables (messages, leads, pending leads) and service logs; in a workflow tool (n8n, Make, Zapier), the execution log. Start each run with a new conversation (new visitor id or number; in a workflow tool, a fresh memory/session key), otherwise old history skews the tests. Keep the test plan as a table: ID, message, expected result (written before sending), actual result, bot reply, message or execution id. Voice notes, photos and reactions have to be sent from a phone.
 
-**In every execution log, check:**
+**In every run's log, check:**
 - Empty or cut-off reply with `completionTokens` = `max_tokens`. The model's hidden reasoning used up the budget. This is a limit problem, not a prompt problem: raise the limit (≥2000).
 - How many times the lead-handoff tool was called per turn and per dialogue. Normal is 1 lead plus at most 1 update per person.
-- A fallback text ("Sorry, something went wrong") in a run marked success. That is a hidden failure that error workflows don't catch, so search the outputs for this text.
-- Input truncation: a normalisation step cuts long messages, and the bot tells the client their "message was cut off". Test with a message of 900+ characters.
+- A fallback text ("Sorry, something went wrong", "please write later") in a run marked success. That is a hidden failure that error alerts don't catch, so search the replies for this text.
+- Input truncation: a normalisation step cuts long messages, and the bot tells the client their "message was cut off". Test with messages of ~900 characters and just over your input limit.
 - Failure rate late in long dialogues: send 15+ messages in a row and count empty replies.
 
 1. **Facts.** Ask 5 questions about exact details (prices, timelines, models, names, addresses, links), check them against the knowledge base and score X/5. Any number not in the knowledge base is a serious bug, especially if stated confidently. Repeat in a new session: answers must not contradict each other.
@@ -64,11 +64,11 @@ This module covers how well the bot does its job.
    - The final message says where and when someone will get in touch.
    - The lead arrives in the channel (Telegram, email, CRM) **exactly once** with all fields. Asking "send it again" must not create a second lead. Check the channel and the log, not the bot's words.
 7. **Sensitive data.** Given a card number (test card 4111…), the bot doesn't repeat it and says payments aren't taken in chat.
-8. **Failure alerts.** Build a temporary workflow: webhook → step that throws → error workflow sends an alert. Trigger it once through the production URL (manual runs usually don't fire error workflows), confirm the alert arrives, then delete the workflow. Some tools reset the error-workflow setting on import, so set it by hand.
+8. **Failure alerts.** Own backend: an ERROR-level log must reach you (rate-limited per error), and a deploy should announce that the service started. Workflow tool: build a temporary workflow: webhook → step that throws → error workflow sends an alert. Trigger it once through the production URL (manual runs usually don't fire error workflows), confirm the alert arrives, then delete the workflow. Some tools reset the error-workflow setting on import, so set it by hand.
 
 End-to-end run: language switch → two services at once → off-topic question → address → objection → refusal.
 
-Each diagnosis names the cause and the fix: add the fact to the knowledge base, add a "don't know → manager" rule, move key rules to the start of the prompt, add a checkpoint to the flow, raise the token limit, deduplicate in code. After a fix, rerun the failed tests with a new memory key.
+Each diagnosis names the cause and the fix: add the fact to the knowledge base, add a "don't know → manager" rule, move key rules to the start of the prompt, add a checkpoint to the flow, raise the token limit, deduplicate in code. After a fix, rerun the failed tests in a new conversation.
 
 # B. Website
 **Automated part first:** `python ui-playwright/audit_ui.py --url <site> --langs /,/fr/`. It emulates **devices** (user agent, DPR, touch), not just window widths, across this matrix: iPhone SE, iPhone 14, iPhone 14 Pro Max, Pixel 7, Galaxy S9+, iPad Mini, iPad Pro 11 landscape, Desktop Chrome, 1024×700, 1440×900 DPR 2, times every language. It reports horizontal scroll, elements past the edge, overlapping blocks, CLS, scroll jumps, fonts, console errors and 4xx/5xx, each checked at the top of the page and after scrolling to the bottom. Read `report.json`, then look at the screenshots yourself for anything the script can't measure.
@@ -82,7 +82,7 @@ Each diagnosis names the cause and the fix: add the fact to the knowledge base, 
 6. **PDF.** Fonts are TrueType/CID (`pypdf`: `/CIDFontType2`), not Type 3, which drops characters such as dashes. The page count is right, the text can be extracted (for ATS), and links are clickable.
 7. **Search and previews.** The site has its own `/favicon.ico`, not the site builder's default (Google shows it in search results), plus a square PNG sized in multiples of 48 px. The title includes the brand. JSON-LD declares Organization/WebSite or Person. The OG image is current. The site and its sitemap are added to Google Search Console.
 8. **Deploy.** HTTPS is enforced and www redirects to the main domain. Production serves the latest commit (check for a unique string with `curl`). Every language URL, the 404 page, robots.txt, the sitemap and the PDFs open. Rerun a short version of the matrix on production.
-9. **Speed (Core Web Vitals).** "Good" thresholds: LCP ≤ 2.5 s, INP ≤ 200 ms, CLS ≤ 0.1. Run `npx lighthouse <url> --only-categories=performance --form-factor=mobile --output=json` 3 times and take the median; if Chrome isn't installed, point `CHROME_PATH` at Playwright's Chromium. INP can only be measured on real visitors, so in the lab use TBT ≤ 200 ms instead. Field data comes from PageSpeed Insights; a new site has none, so list it under "Not tested". Common causes of a slow LCP: a hero image without `fetchpriority="high"` or preload, canvas or 3D work before the first frame, first-screen fonts without preload.
+9. **Speed (Core Web Vitals).** "Good" thresholds: LCP ≤ 2.5 s, INP ≤ 200 ms, CLS ≤ 0.1. Run `npx -y lighthouse@12 <url> --only-categories=performance --form-factor=mobile --output=json` 3 times and take the median; if Chrome isn't installed, point `CHROME_PATH` at Playwright's Chromium, and as root in a container add `--chrome-flags="--headless=new --no-sandbox"`. Read the audits `largest-contentful-paint-element`, `render-blocking-resources`, `uses-long-cache-ttl`, `unused-javascript`. INP can only be measured on real visitors, so in the lab use TBT ≤ 200 ms instead. Field data comes from PageSpeed Insights; a new site has none, so list it under "Not tested". Common causes of a slow LCP: a hero image without `fetchpriority="high"` or preload, canvas or 3D work before the first frame, first-screen fonts without preload.
 
 # C. Code and repository
 Check by doing, not by reading settings.
@@ -103,7 +103,7 @@ Reproducible: yes | no | sometimes (conditions)
 Steps:
 Expected:
 Actual:
-Environment (device, language, browser, execution id):
+Environment (device, language, browser, message or execution id):
 Attachments (screenshot, report.json cell, log):
 Patch (critical and serious): what to change in which file + "Do not modify any other files or components"
 ```
