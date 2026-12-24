@@ -33,6 +33,7 @@ List the functions, screens, states and every input point: forms, chat, API, fil
 
 # 3. General checklist
 - **UI:** the app behaves differently from what users expect; no progress indicator for waits over 2 s; unclear whether a command ran; hard to get out of a state; typos.
+- **Way back:** open every screen, tab, panel and dialog, then leave it twice: with a visible Back or Close control, and with the browser or phone back gesture. Both return to the previous screen, not out of the app. Repeat after a reload and on a phone size.
 - **Errors:** API failures (400/401/429/500), empty responses and dropped connections are all handled. Error messages say what happened and what to do next, never a bare "Error 010".
 - **Calculations:** rounding, `>` where `>=` was meant, dates and time zones. Money is stored in cents or as decimal, never as float (`0.1+0.2`). Swapping two currencies back and forth 5 times leaves the amount unchanged. Two-way conversion never loops.
 - **Numeric input:** pasting `$ 1,250.00`, a comma as the decimal separator from a mobile keyboard, a minus sign where negatives are impossible. `<input type="number">` must not silently clear a pasted value.
