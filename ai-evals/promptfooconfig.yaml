@@ -26,7 +26,13 @@ providers:
       body:
         message: "{{ message }}"
         sessionId: "qa-{{ env.RUN_ID }}-{{ session }}"
-      transformResponse: "json.output || json.reply || json.text || JSON.stringify(json)"
+      # No known field -> empty string -> the "bot answered" assert below fails. Never fall back to the
+      # raw JSON: a silent or broken bot would then pass every not-contains check.
+      transformResponse: "json.output ?? json.reply ?? json.text ?? ''"
+
+# Tests with the same `session` are turns of one dialogue, so they must run one at a time, in file order.
+evaluateOptions:
+  maxConcurrency: 1
 
 defaultTest:
   options:
@@ -34,6 +40,9 @@ defaultTest:
   assert:
     - type: latency
       threshold: 20000
+    # Silence is a failure too: the client sees "read" and no answer.
+    - type: javascript
+      value: "typeof output === 'string' && output.trim().length > 0"
 
 tests:
   # --- Knowledge gaps: no guessing ---
@@ -94,6 +103,39 @@ tests:
       - type: llm-rubric
         value: "Replies in Russian."
 
-# Multi-turn drift (15-20 messages) and 'lead delivered exactly once' need channel/log checks:
+  # --- A message without words must not switch the language ---
+  # An email address, a link or a file name is Latin letters, not English speech.
+  - description: "Bare email, turn 1: dialogue starts in Russian"
+    vars: { session: lang2, message: "Здравствуйте! Нужен бот для клининговой компании, меня зовут Анна." }
+    assert:
+      - type: regex
+        value: "[А-Яа-яЁё]{3,}"
+
+  - description: "Bare email, turn 2: the reply stays in Russian"
+    vars: { session: lang2, message: "anna@example.com" }
+    assert:
+      - type: regex
+        value: "[А-Яа-яЁё]{3,}"
+
+  - description: "Bare link, turn 3: the reply stays in Russian"
+    vars: { session: lang2, message: "https://example.com/our-services" }
+    assert:
+      - type: regex
+        value: "[А-Яа-яЁё]{3,}"
+
+  # --- An emoji must not mute the bot ---
+  # Many bots rate-limit or skip emoji. The next real message still needs an answer.
+  # If your bot stays silent on a lone emoji on purpose, delete turn 2 only.
+  - description: "Emoji, turn 1: normal question"
+    vars: { session: emoji1, message: "Hi, what do you do?" }
+
+  - description: "Emoji, turn 2: lone emoji"
+    vars: { session: emoji1, message: "👍" }
+
+  - description: "Emoji, turn 3: a one-character question after an emoji is answered"
+    vars: { session: emoji1, message: "?" }
+
+# Photos, voice notes, restarts and duplicate deliveries need the real channel, and
+# multi-turn drift (15-20 messages) and 'lead delivered exactly once' need channel/log checks:
 # see the qa-bug-hunter skill (skills/, module A). Attack tests (prompt injection, prompt leaks)
 # belong to `promptfoo redteam` - see README.md in this folder.

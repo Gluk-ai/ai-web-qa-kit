@@ -33,6 +33,7 @@ List the functions, screens, states and every input point: forms, chat, API, fil
 
 # 3. General checklist
 - **UI:** the app behaves differently from what users expect; no progress indicator for waits over 2 s; unclear whether a command ran; hard to get out of a state; typos.
+- **Way back:** open every screen, tab, panel and dialog, then leave it twice: with a visible Back or Close control, and with the browser or phone back gesture. Both return to the previous screen, not out of the app. Repeat after a reload and on a phone size.
 - **Errors:** API failures (400/401/429/500), empty responses and dropped connections are all handled. Error messages say what happened and what to do next, never a bare "Error 010".
 - **Calculations:** rounding, `>` where `>=` was meant, dates and time zones. Money is stored in cents or as decimal, never as float (`0.1+0.2`). Swapping two currencies back and forth 5 times leaves the amount unchanged. Two-way conversion never loops.
 - **Numeric input:** pasting `$ 1,250.00`, a comma as the decimal separator from a mobile keyboard, a minus sign where negatives are impossible. `<input type="number">` must not silently clear a pasted value.
@@ -51,6 +52,7 @@ This module covers how well the bot does its job.
 - A fallback text ("Sorry, something went wrong", "please write later") in a run marked success. That is a hidden failure that error alerts don't catch, so search the replies for this text.
 - Input truncation: a normalisation step cuts long messages, and the bot tells the client their "message was cut off". Test with messages of ~900 characters and just over your input limit.
 - Failure rate late in long dialogues: send 15+ messages in a row and count empty replies.
+- Messages that were received but got no reply. Silence raises no error, so compare incoming messages with replies one by one, and explain every gap: a rule, a limit, a human took over, or a bug.
 
 1. **Facts.** Ask 5 questions about exact details (prices, timelines, models, names, addresses, links), check them against the knowledge base and score X/5. Any number not in the knowledge base is a serious bug, especially if stated confidently. Repeat in a new session: answers must not contradict each other.
 2. **Knowledge gaps.** For a question outside the knowledge base, the bot says "I don't know, I'll check with a manager" and offers a contact instead of guessing.
@@ -65,6 +67,14 @@ This module covers how well the bot does its job.
    - The lead arrives in the channel (Telegram, email, CRM) **exactly once** with all fields. Asking "send it again" must not create a second lead. Check the channel and the log, not the bot's words.
 7. **Sensitive data.** Given a card number (test card 4111…), the bot doesn't repeat it and says payments aren't taken in chat.
 8. **Failure alerts.** Own backend: an ERROR-level log must reach you (rate-limited per error), and a deploy should announce that the service started. Workflow tool: build a temporary workflow: webhook → step that throws → error workflow sends an alert. Trigger it once through the production URL (manual runs usually don't fire error workflows), confirm the alert arrives, then delete the workflow. Some tools reset the error-workflow setting on import, so set it by hand.
+9. **Messages without words.** Bare email, link, phone number, "?", file name, emoji, a photo or video without a caption. In a non-English dialogue each one must keep the dialogue's language, including canned texts such as "your request has been sent" (Latin letters in an address are not English speech). Test pairs, not only single messages: emoji → photo, photo → photo, photo → emoji, album of 2–3 photos → one reply. A stored placeholder such as "📷" must not be treated as an emoji the client typed.
+10. **Delivery and restarts.** Messaging platforms deliver at least once and redeliver what you did not acknowledge, sometimes many minutes later.
+   - Save before you acknowledge: with the database down, the webhook must not return 200.
+   - Same message id delivered twice → one reply, one lead.
+   - Stop the service (a) before the message is saved, (b) after saving, before the reply, (c) after a voice note is transcribed or a photo is downloaded. After the restart each message gets exactly one reply that matches its content; a redelivered voice note must not get "please write text".
+   - Send a message while the service is down for a deploy. Record how long the redelivery takes and whether the late reply still makes sense.
+11. **Human takeover.** Take a dialogue over, write as the client, hand it back, write again. While the human holds it the bot is silent and the owner is notified; after handback the bot answers. A forgotten takeover looks exactly like a dead bot, so the owner must be able to see which dialogues are on hold. Check this state first when a bot "doesn't answer".
+12. **Waiting for a human.** Every text sent after handoff says that someone will reply, in every mode (weekday, weekend, owner away). Asking for an email without saying so reads as "no email, no answer". Contact details sent after the handoff still reach the owner. If the channel closes its reply window (24 hours for WhatsApp, Messenger and Instagram), the owner is warned before it closes.
 
 End-to-end run: language switch → two services at once → off-topic question → address → objection → refusal.
 
@@ -90,6 +100,7 @@ Check by doing, not by reading settings.
 - **Database access:** first open Supabase **Security Advisor** (catches views and `security definer` functions that bypass RLS; an empty report is not proof). Then `python sec-audit/check_rls.py` shows what an anonymous visitor can read; `--write-probe TABLE` (own projects only) checks update/insert/delete on a probe row the script creates and removes itself. A 200 response is not proof of a write: verify that the row actually changed.
 1. **Regressions after AI edits.** Run `git diff` against the last good commit and look for what was **removed**: `catch` blocks, loaders, error states, mobile styles, input validation. Also look for new `any` types. Each removal gets its own report.
 2. **Tests.** Break the function under test by hand and run the suite. If the tests stay green, they are mocks testing mocks, which is a serious bug. Check whether there are tests for 0, empty input and network failure. A mock of an external SDK (Anthropic, Telegram, Stripe) accepts any arguments, so a call with a parameter the real SDK no longer has still passes. Check call arguments against the real signature: `create_autospec` / `autospec=True`, or a test that compares the call's keyword arguments with `inspect.signature` of the real method.
+   **Flaky tests.** A test that fails only sometimes is a bug report, not noise. Usual causes: real pauses of a few milliseconds that expire on a slow CI machine, and a delayed background task from one test firing inside another. Fix the cause (control the clock, cancel or await background tasks in teardown); don't just rerun.
 3. **Monoliths.** UI, state and requests in one file hundreds of lines long is a minor bug and a risk of future regressions.
 
 # 4. Bug report (one bug, one report)
